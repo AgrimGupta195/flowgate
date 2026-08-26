@@ -1,10 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import type { Express } from 'express';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { PrismaService } from '../database/prisma.service';
+import { CreateProductDto } from '../dto/create-product.dto';
 
 @Injectable()
 export class ProductsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
 
   findAll() {
@@ -23,15 +27,16 @@ export class ProductsService {
     });
   }
 
-  create(data: {
-    name: string;
-    description?: string;
-    price: number;
-    category: string;
-    stock?: number;
-  }) {
+  async create(createProductDto: CreateProductDto, image?: Express.Multer.File) {
+    const uploadedImage = image
+      ? await this.cloudinaryService.uploadImage(image)
+      : undefined;
+
     return this.prisma.product.create({
-      data,
+      data: {
+        ...createProductDto,
+        image: uploadedImage?.secure_url,
+      },
     });
   }
 }

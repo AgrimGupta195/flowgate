@@ -6,7 +6,7 @@
 
 ## 📌 Architecture Overview
 
-FlowGate serves as the single entry point for clients, routing HTTP traffic to underlying domain microservices while handling request correlation, structured logging, and system observability.
+FlowGate serves as the single entry point for clients, routing HTTP traffic to underlying domain microservices while handling request correlation, structured logging, system observability, authentication, and asynchronous event notifications.
 
 ```
                   ┌──────────────────────┐
@@ -16,19 +16,22 @@ FlowGate serves as the single entry point for clients, routing HTTP traffic to u
                              ▼
                   ┌──────────────────────┐
                   │   FlowGate Gateway   │ (Port 3000)
-                  │ (/api/v1/products)  │
+                  │ (/api/v1/...)        │
                   └──────────┬───────────┘
                              │ Request Correlation (X-Request-ID)
                              ▼
-                  ┌──────────────────────┐
-                  │   Product Service    │ (Port 3001)
-                  │    (/products)       │
-                  └──────────┬───────────┘
-                             │ Prisma ORM
-                             ▼
-                  ┌──────────────────────┐
-                  │  PostgreSQL Database │ (Port 5432)
-                  └──────────────────────┘
+        ┌────────────────────┼────────────────────┐
+        ▼                    ▼                    ▼
+┌───────────────┐    ┌───────────────┐    ┌───────────────┐
+│ Product Svc   │    │   Auth Svc    │    │ Notification  │
+│ (Port 3001)   │    │ (Port 3002)   │    │   Service     │
+└───────┬───────┘    └───────┬───────┘    └───────┬───────┘
+        │                    │                    │
+        ▼                    ▼                    ▼
+┌───────────────┐    ┌───────────────┐    ┌───────────────┐
+│  PostgreSQL   │    │  PostgreSQL   │    │   RabbitMQ    │
+│ (product_db)  │    │  (auth_db)    │    │               │
+└───────────────┘    └───────────────┘    └───────────────┘
 ```
 
 ---
@@ -38,34 +41,37 @@ FlowGate serves as the single entry point for clients, routing HTTP traffic to u
 ### 1. **API Gateway (`gateway/`)**
 - **Framework & Setup**: Built with NestJS and running on **Port 3000**.
 - **Request Routing & Proxying**:
-  - Exposes endpoint `/api/v1/products`.
-  - Proxies requests downstream to the **Product Service** (`http://localhost:3001/products`) via NestJS `HttpService` (`@nestjs/axios`).
+  - Exposes endpoint `/api/v1/products` (and more to be added).
+  - Proxies requests downstream via NestJS `HttpService` (`@nestjs/axios`).
 - **Distributed Request Tracing**:
   - Implemented `RequestIdMiddleware` which inspects or generates a unique UUID (`x-request-id`) for incoming requests.
-  - Automatically attaches the `X-Request-ID` header to downstream microservice calls and client HTTP response headers for end-to-end request correlation.
 - **Structured Observability**:
-  - Integrated `nestjs-pino` Logger for fast, structured JSON logging correlated with request IDs.
+  - Integrated `nestjs-pino` Logger for fast, structured JSON logging.
 
 ### 2. **Product Microservice (`services/product-service/`)**
 - **Framework & Setup**: Built with NestJS and running on **Port 3001**.
 - **Domain API Endpoints**:
-  - `GET /products`: Fetches all products ordered by creation date (`createdAt: desc`).
-  - `GET /products/:id`: Fetches single product details by UUID.
-  - `POST /products`: Creates a new product record (`name`, `description`, `price`, `category`, `stock`).
+  - CRUD operations for products (`GET`, `POST`, `GET /:id`).
+- **Cloudinary Integration**:
+  - Integrated Cloudinary for uploading and serving product images.
 - **Database & Persistence**:
-  - Integrated **Prisma ORM** connected to a PostgreSQL database.
-  - **Prisma Schema (`schema.prisma`)**: Defined `Product` model schema (`id`, `name`, `description`, `price`, `category`, `stock`, `createdAt`, `updatedAt`).
-  - **Database Migration**: Created initial migration `20260823225839_create_product`.
-- **Request Tracing Middleware**:
+  - Integrated **Prisma ORM** connected to a PostgreSQL database (`product_db`).
+  - Added support for product images in the Prisma schema and applied database migrations.
+- **Request Tracing**:
   - Shared `RequestIdMiddleware` to parse and log correlation IDs across microservice calls.
 
-### 3. **Containerized Infrastructure (`docker-compose.yml`)**
-- **PostgreSQL 16 Service**: Configured container `flowgate-postgres-product` running on port `5432`.
-- **Database**: Dedicated `product_db` instance with persistent Docker volume storage (`product_postgres_data`).
+### 3. **Auth Microservice (`services/auth-service/`)**
+- **Authentication**: Dedicated microservice for handling user authentication and token generation.
+- **Database**: Connected to its own separate PostgreSQL database (`auth_db`).
 
-### 4. **Workspace & Tooling Fixes**
-- **Repository Structure**: Structured monorepo layout separating `gateway/`, `services/product-service/`, and container infrastructure.
-- **Git Hygiene (`.gitignore`)**: Fixed `.gitignore` rules to recursively exclude `node_modules/`, `dist/`, `.env*` files, logs, and database files across all microservice directories.
+### 4. **Notification Microservice (`services/notification-service/`)**
+- **Event-Driven Architecture**: Uses RabbitMQ for asynchronous event messaging and sending notifications securely and decoupled from the main request lifecycle.
+
+### 5. **Containerized Infrastructure (`docker-compose.yml`)**
+- **PostgreSQL**: Configured dual PostgreSQL containers (`flowgate-postgres-product` and `flowgate-postgres-auth`).
+- **Redis**: Added Redis for caching and rapid state storage.
+- **RabbitMQ**: Integrated RabbitMQ (`flowgate-rabbitmq`) for message brokering between services.
+- **Volumes**: Configured persistent Docker volumes for databases, Redis, and RabbitMQ.
 
 ---
 
@@ -73,35 +79,15 @@ FlowGate serves as the single entry point for clients, routing HTTP traffic to u
 
 ```
 FlowGate/
-├── gateway/                        # API Gateway Service (NestJS - Port 3000)
-│   ├── src/
-│   │   ├── middleware/             # Request ID correlation middleware
-│   │   ├── products/               # Product gateway controller & proxy service
-│   │   ├── app.module.ts           # Module configuration & Pino logger
-│   │   └── main.ts
-│   └── package.json
+├── gateway/                        # API Gateway Service (Port 3000)
 ├── services/
-│   └── product-service/            # Product Microservice (NestJS - Port 3001)
-│       ├── prisma/                 # Database schema & migrations
-│       ├── src/
-│       │   ├── database/           # Prisma service integration
-│       │   ├── products/           # Product controller & business logic
-│       │   └── main.ts
-│       └── package.json
-├── docker-compose.yml              # PostgreSQL development container
+│   ├── auth-service/               # Auth Microservice
+│   ├── notification-service/       # Notification Microservice (RabbitMQ)
+│   └── product-service/            # Product Microservice (Port 3001)
+├── docker-compose.yml              # PostgreSQL, Redis, and RabbitMQ infrastructure
 ├── .gitignore                      # Workspace Git ignore rules
 └── README.md                       # Main documentation
 ```
-
----
-
-## 🛠️ API Routing Table
-
-| Service | Public Gateway Route | Downstream Target Route | Method | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| **Product** | `/api/v1/products` | `http://localhost:3001/products` | `GET` | List all products |
-| **Product** | Direct Service Access | `http://localhost:3001/products/:id` | `GET` | Get product details by ID |
-| **Product** | Direct Service Access | `http://localhost:3001/products` | `POST` | Create a new product |
 
 ---
 
@@ -110,7 +96,6 @@ FlowGate/
 ### Prerequisites
 - [Node.js](https://nodejs.org/) (v18 or higher)
 - [Docker](https://www.docker.com/) & Docker Compose
-- npm or pnpm
 
 ### 1. Clone & Setup Environment
 ```bash
@@ -118,64 +103,34 @@ git clone https://github.com/AgrimGupta195/flowgate.git
 cd flowgate
 ```
 
-### 2. Start Database Infrastructure
-Start the PostgreSQL container for Product Service:
+### 2. Start Infrastructure
+Start the required PostgreSQL, Redis, and RabbitMQ containers:
 ```bash
 docker compose up -d
 ```
 
-### 3. Setup & Start Product Microservice
+### 3. Setup & Start Microservices
+Run the setup for Product, Auth, and Notification services. For example, for Product Service:
 ```bash
 cd services/product-service
 npm install
-
-# Run database migrations
 npx prisma migrate dev
-
-# Start in development mode (Port 3001)
 npm run start:dev
 ```
+*(Repeat the setup process for the `auth-service` and `notification-service` as needed)*
 
 ### 4. Setup & Start FlowGate Gateway
 In a new terminal window:
 ```bash
 cd gateway
 npm install
-
-# Start in development mode (Port 3000)
 npm run start:dev
 ```
 
 ---
 
-## 🧪 Testing the Setup
-
-### Fetch Products via API Gateway
-```bash
-curl -X GET http://localhost:3000/api/v1/products \
-  -H "x-request-id: custom-trace-id-123"
-```
-*Note: The response will include the `X-Request-ID: custom-trace-id-123` header returned from the API Gateway.*
-
-### Create a Product directly on Product Service
-```bash
-curl -X POST http://localhost:3001/products \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Mechanical Keyboard",
-    "description": "RGB Wireless Mechanical Keyboard",
-    "price": 99,
-    "category": "Peripherals",
-    "stock": 50
-  }'
-```
-
----
-
 ## 🗺️ Roadmap & Next Steps
-- [ ] **Authentication & Security**: Add JWT token verification and API key validation at Gateway level.
 - [ ] **Rate Limiting & Throttling**: Protect backend microservices from traffic spikes.
 - [ ] **Service Discovery & Dynamic Configuration**: Load balancing across multiple microservice instances.
 - [ ] **Resilience & Circuit Breaking**: Implement timeouts and fallback strategies for downstream services.
-- [ ] **Additional Services**: Add User Service, Auth Service, and Order Service.
-
+- [ ] **Additional Services**: Build out the Order Service.

@@ -4,9 +4,13 @@ import {
   Get,
   Param,
   Post,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 
 import { ProductsService } from './products.service';
+import { CreateProductDto } from '../dto/create-product.dto';
 
 @Controller('products')
 export class ProductsController {
@@ -25,13 +29,11 @@ export class ProductsController {
   }
 
   @Post()
-  create(@Body() body: {
-    name: string;
-    description?: string;
-    price: number;
-    category: string;
-    stock?: number;
-  }) {
-    return this.productsService.create(body);
+  @UseInterceptors(FileInterceptor('image'))
+  create(
+    @Body() createProductDto: CreateProductDto,
+    @UploadedFile() image?: Express.Multer.File,
+  ) {
+    return this.productsService.create(createProductDto, image);
   }
 }

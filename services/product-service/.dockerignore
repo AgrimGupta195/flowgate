@@ -1,0 +1,11 @@
+*
+!package*.json
+!prisma
+!prisma/**
+!src
+!src/**
+!middleware
+!middleware/**
+!tsconfig*.json
+!nest-cli.json
+!prisma.config.ts

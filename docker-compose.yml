@@ -1,55 +1,107 @@
 services:
-  postgres-product:
-    image: postgres:16
-    container_name: flowgate-postgres-product
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: product_db
-    ports:
-      - "5432:5432"
-    volumes:
-      - product_postgres_data:/var/lib/postgresql/data
 
-  postgres-auth:
-    image: postgres:16
-    container_name: flowgate-postgres-auth
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: auth_db
+  gateway:
+    build: ./gateway
+    container_name: flowgate-gateway
     ports:
-      - "5433:5432"
-    volumes:
-      - auth_postgres_data:/var/lib/postgresql/data
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      AUTH_SERVICE_URL: http://auth-service:3001
+      PRODUCT_SERVICE_URL: http://product-service:3002
+      ORDER_SERVICE_URL: http://order-service:3003
+      PAYMENT_SERVICE_URL: http://payment-service:3004
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      - auth-service
+      - product-service
+      - redis
+
+  auth-service:
+    build: ./services/auth-service
+    container_name: flowgate-auth
+    expose:
+      - "3001"
+    environment:
+      PORT: 3001
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DATABASE_URL: postgresql://postgres:postgres@auth-db:5432/authdb
+      RABBITMQ_URL: amqp://rabbitmq:5672
+    depends_on:
+      - auth-db
+      - redis
+      - rabbitmq
+
+  product-service:
+    build: ./services/product-service
+    expose:
+      - "3002"
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgresql://postgres:postgres@product-db:5432/productdb
+    depends_on:
+      - product-db
+
+  order-service:
+    build: ./services/order-service
+    container_name: flowgate-order
+    expose:
+      - "3003"
+    environment:
+      PORT: 3003
+      DATABASE_URL: postgresql://postgres:postgres@order-db:5432/orderdb
+      RABBITMQ_URL: amqp://rabbitmq:5672
+    depends_on:
+      - order-db
+      - rabbitmq
+
   redis:
-    image: redis:7
+    image: redis:7-alpine
     container_name: flowgate-redis
-    restart: unless-stopped
     ports:
       - "6379:6379"
-    volumes:
-      - redis_data:/data
-  rabbitmq:
-    image: rabbitmq:3-management
-    container_name: flowgate-rabbitmq
-    restart: unless-stopped
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: flowgate-rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
 
+  auth-db:
+    image: postgres:17-alpine
+    container_name: flowgate-auth-db
     environment:
-      RABBITMQ_DEFAULT_USER: flowgate
-      RABBITMQ_DEFAULT_PASS: flowgate123
-
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: authdb
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+      - auth-db-data:/var/lib/postgresql/data
+
+  product-db:
+    image: postgres:17-alpine
+    container_name: flowgate-product-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: productdb
+    volumes:
+      - product-db-data:/var/lib/postgresql/data
+
+  order-db:
+    image: postgres:17-alpine
+    container_name: flowgate-order-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: orderdb
+    volumes:
+      - order-db-data:/var/lib/postgresql/data
+
 
 volumes:
-  product_postgres_data:
-  auth_postgres_data:
-  redis_data:
-  rabbitmq_data:
+  auth-db-data:
+  product-db-data:
+  order-db-data:

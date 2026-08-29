@@ -17,6 +17,16 @@ export class UsersService {
     });
   }
 
+  async verifyEmail(email: string) {
+  return this.prisma.user.update({
+    where: {
+      email: email.toLowerCase().trim(),
+    },
+    data: {
+      emailVerified: true,
+    },
+  });
+}
   async createUser(
     email: string,
     passwordHash: string,
@@ -36,4 +46,11 @@ export class UsersService {
       },
     });
   }
+  async findById(id: string) {
+  return this.prisma.user.findUnique({
+    where: {
+      id,
+    },
+  });
+}
 }

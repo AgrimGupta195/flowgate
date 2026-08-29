@@ -53,6 +53,39 @@ export class OtpService implements OnModuleDestroy {
     return { expiresIn: this.otpTtl };
   }
 
+  async verifyOtp(email: string, otp: string) {
+    const normalizedEmail = email.toLowerCase().trim();
+    const key = `otp:${normalizedEmail}`;
+    const storedOtp = await this.redis.get(key);
+
+    if (!storedOtp) {
+      return false;
+    }
+
+    const payload = JSON.parse(storedOtp) as {
+      hash: string;
+      attempts: number;
+    };
+
+    if (payload.attempts >= 5) {
+      await this.redis.delete(key);
+      return false;
+    }
+
+    const valid = await argon2.verify(payload.hash, otp);
+    if (!valid) {
+      await this.redis.set(
+        key,
+        JSON.stringify({ ...payload, attempts: payload.attempts + 1 }),
+        this.otpTtl,
+      );
+      return false;
+    }
+
+    await this.redis.delete(key);
+    return true;
+  }
+
   private async ensureChannel() {
     if (this.channel) {
       return;

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Express } from 'express';
+import 'multer';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { PrismaService } from '../database/prisma.service';
 import { CreateProductDto } from '../dto/create-product.dto';

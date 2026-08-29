@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import 'dotenv/config';
 import { v2 as cloudinary } from 'cloudinary';
 import type { UploadApiResponse } from 'cloudinary';
+import 'multer';
 
 @Injectable()
 export class CloudinaryService {

@@ -47,6 +47,9 @@ FlowGate serves as the single entry point for clients, routing HTTP traffic to u
   - Implemented `RequestIdMiddleware` which inspects or generates a unique UUID (`x-request-id`) for incoming requests.
 - **Structured Observability**:
   - Integrated `nestjs-pino` Logger for fast, structured JSON logging.
+- **Rate Limiting**:
+  - Implemented Redis-backed Fixed Window rate limiting (default 100 req/min).
+  - Client identification via JWT User ID with IP fallback and fail-open resilience.
 
 ### 2. **Product Microservice (`services/product-service/`)**
 - **Framework & Setup**: Built with NestJS and running on **Port 3001**.
@@ -130,7 +133,7 @@ npm run start:dev
 ---
 
 ## 🗺️ Roadmap & Next Steps
-- [ ] **Rate Limiting & Throttling**: Protect backend microservices from traffic spikes.
+- [x] **Rate Limiting & Throttling**: Protect backend microservices from traffic spikes.
 - [ ] **Service Discovery & Dynamic Configuration**: Load balancing across multiple microservice instances.
 - [ ] **Resilience & Circuit Breaking**: Implement timeouts and fallback strategies for downstream services.
 - [ ] **Additional Services**: Build out the Order Service.

@@ -1,4 +1,6 @@
-class LoadBalancer {
+export class LoadBalancer {
+  private counters: Map<string, number>;
+
   constructor() {
     this.counters = new Map();
   }

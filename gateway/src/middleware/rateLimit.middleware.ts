@@ -1,90 +1,39 @@
-import {
-  Request,
-  Response,
-  NextFunction,
-} from 'express';
+import { Injectable, NestMiddleware, Logger } from '@nestjs/common';
+import { Request, Response, NextFunction } from 'express';
+import { RedisService } from '../services/redis.service';
 
-import redisService from '../services/redis.service';
+@Injectable()
+export class RateLimitMiddleware implements NestMiddleware {
+  private readonly logger = new Logger(RateLimitMiddleware.name);
+  private readonly limit = 100;
+  private readonly windowSeconds = 60;
 
-export function rateLimitMiddleware(
-  limit = 100,
-  windowSeconds = 60,
-) {
-  return async (
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ) => {
+  constructor(private readonly redisService: RedisService) {}
+
+  async use(req: Request, res: Response, next: NextFunction) {
     try {
-      const userId =
-        (req as any).user?.id;
+      const userId = (req as any).user?.id;
+      const identifier = userId ?? req.ip;
 
-      const identifier =
-        userId ??
-        req.ip;
+      const window = Math.floor(Date.now() / (this.windowSeconds * 1000));
+      const key = `rate:${identifier}:${window}`;
 
-      const window =
-        Math.floor(
-          Date.now() /
-            (windowSeconds * 1000),
-        );
+      const count = await this.redisService.increment(key, this.windowSeconds);
+      const remaining = Math.max(0, this.limit - count);
 
-      const key =
-        `rate:${identifier}:${window}`;
+      res.setHeader('X-RateLimit-Limit', this.limit);
+      res.setHeader('X-RateLimit-Remaining', remaining);
 
-      const count =
-        await redisService.increment(
-          key,
-          windowSeconds,
-        );
-
-      const remaining =
-        Math.max(
-          0,
-          limit - count,
-        );
-
-      res.setHeader(
-        'X-RateLimit-Limit',
-        limit,
-      );
-
-      res.setHeader(
-        'X-RateLimit-Remaining',
-        remaining,
-      );
-
-      if (count > limit) {
-        const retryAfter =
-          await redisService.ttl(key);
-
-        res.setHeader(
-          'Retry-After',
-          Math.max(
-            retryAfter,
-            1,
-          ),
-        );
-
-        return res.status(429).json({
-          error:
-            'Too many requests',
-        });
+      if (count > this.limit) {
+        const retryAfter = await this.redisService.ttl(key);
+        res.setHeader('Retry-After', Math.max(retryAfter, 1));
+        return res.status(429).json({ error: 'Too many requests' });
       }
 
       next();
     } catch (error) {
-      console.error(
-        'Rate limiter error:',
-        error,
-      );
-
-      /*
-       * Fail-open for MVP.
-       * If Redis is unavailable, don't
-       * take the entire API down.
-       */
+      this.logger.warn('Rate limiter error, failing open', error);
       next();
     }
-  };
+  }
 }

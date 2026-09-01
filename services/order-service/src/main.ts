@@ -11,6 +11,7 @@ async function bootstrap() {
       transform: true,
     }),
   );
+  app.setGlobalPrefix('api/v1');
 
   const port = process.env.PORT ?? 3003;
   await app.listen(port);

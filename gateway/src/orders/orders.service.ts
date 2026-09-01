@@ -4,6 +4,7 @@ import { HttpClientService } from '../services/http-client.service';
 @Injectable()
 export class OrdersProxyService {
   private readonly ordersUrl = process.env.ORDER_SERVICE_URL!;
+  private readonly internalSecret = process.env.INTERNAL_GATEWAY_SECRET || 'super_secure_random_string';
 
   constructor(private readonly httpClient: HttpClientService) {}
 
@@ -16,6 +17,7 @@ export class OrdersProxyService {
           'Content-Type': 'application/json',
           'X-Request-ID': requestId,
           'X-User-ID': userId,
+          'X-Internal-Secret': this.internalSecret,
         },
         body: JSON.stringify(body),
       },
@@ -30,6 +32,7 @@ export class OrdersProxyService {
         headers: {
           'X-Request-ID': requestId,
           'X-User-ID': userId,
+          'X-Internal-Secret': this.internalSecret,
         },
       },
     );
@@ -43,6 +46,7 @@ export class OrdersProxyService {
         headers: {
           'X-Request-ID': requestId,
           'X-User-ID': userId,
+          'X-Internal-Secret': this.internalSecret,
         },
       },
     );

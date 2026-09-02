@@ -1,100 +1,135 @@
 # FlowGate 🚀
 
-**FlowGate** is an API Gateway that sits in front of multiple microservices and manages how clients securely and reliably communicate with those services.
+**FlowGate** is a scalable, resilient microservices ecosystem featuring an intelligent API Gateway, domain-driven microservices, event-driven asynchronous messaging, and a modern frontend dashboard.
 
 ---
 
-## 📌 Architecture Overview
+## 📌 System Architecture
 
-FlowGate serves as the single entry point for clients, routing HTTP traffic to underlying domain microservices while handling request correlation, structured logging, system observability, authentication, and asynchronous event notifications.
+FlowGate serves as the unified entry point for clients, handling HTTP request routing, correlation IDs, structured logging, JWT authentication, distributed rate limiting, and circuit breaking before proxying traffic to backend microservices.
 
 ```
-                  ┌──────────────────────┐
-                  │    Client / App      │
-                  └──────────┬───────────┘
-                             │ HTTP Requests
-                             ▼
-                  ┌──────────────────────┐
-                  │   FlowGate Gateway   │ (Port 3000)
-                  │ (/api/v1/...)        │
-                  └──────────┬───────────┘
-                             │ Request Correlation, Rate Limiting, Auth, Circuit Breaking
-                             ▼
-        ┌────────────────────┼──────────────────────────────┐
-        ▼                    ▼              ▼               ▼
-┌───────────────┐    ┌───────────────┐    ┌───────────────┐ ┌───────────────┐
-│   Auth Svc    │    │ Product Svc   │    │  Order Svc    │ │ Notification  │
-│ (Port 3001)   │    │ (Port 3002)   │    │ (Port 3003)   │ │   Service     │
-└───────┬───────┘    └───────┬───────┘    └───────┬───────┘ └───────┬───────┘
-        │                    │                    │                 │
-        ▼                    ▼                    ▼                 ▼
-┌───────────────┐    ┌───────────────┐    ┌───────────────┐ ┌───────────────┐
-│  PostgreSQL   │    │  PostgreSQL   │    │  PostgreSQL   │ │   RabbitMQ    │
-│  (auth_db)    │    │ (product_db)  │    │  (order_db)   │ │               │
-└───────────────┘    └───────────────┘    └───────────────┘ └───────────────┘
+                            ┌────────────────────────┐
+                            │  React Client / Admin  │
+                            │      (Vite + TS)       │
+                            └───────────┬────────────┘
+                                        │ HTTP Requests
+                                        ▼
+                            ┌────────────────────────┐
+                            │    FlowGate Gateway    │ (Port 3000)
+                            │     (/api/v1/...)      │
+                            └───────────┬────────────┘
+                                        │
+           ┌────────────────────────────┼────────────────────────────┐
+           │ Rate Limiting, Correlation │ Circuit Breaking, Proxying │
+           ▼                            ▼                            ▼
+  ┌──────────────────┐        ┌──────────────────┐         ┌──────────────────┐
+  │   Auth Service   │        │ Product Service  │         │  Order Service   │
+  │   (Port 3001)    │        │   (Port 3002)    │         │   (Port 3003)    │
+  └────────┬─────────┘        └────────┬─────────┘         └────────┬─────────┘
+           │                           │                            │
+      ┌────┴─────┐                     │                            │
+      │          ▼                     ▼                            ▼
+      │   ┌───────────────┐     ┌───────────────┐            ┌───────────────┐
+      │   │  PostgreSQL   │     │  PostgreSQL   │            │  PostgreSQL   │
+      │   │   (authdb)    │     │  (productdb)  │            │   (orderdb)   │
+      │   └───────────────┘     └───────────────┘            └───────────────┘
+      ▼
+┌──────────────┐
+│    Redis     │  (OTP state, Refresh tokens, Gateway rate limiting)
+└──────────────┘
+      │
+      │ Event Publishing
+      ▼
+┌──────────────┐
+│   RabbitMQ   │  (Topic exchange: flowgate.events)
+└──────┬───────┘
+       │
+       │ Consume: otp.email.queue / order.email.queue
+       ▼
+┌─────────────────────────┐
+│  Notification Service   │
+│  (Retry & DLQ Handling) │
+└──────────┬──────────────┘
+           │
+           ▼
+┌─────────────────────────┐
+│    SMTP Email Server    │
+│  (OTP & Confirmations)  │
+└─────────────────────────┘
 ```
 
 ---
 
-## ✅ Progress & What Has Been Implemented Till Now
+## 🛠️ Microservices & Components
 
-### 1. **API Gateway (`gateway/`)**
-- **Framework & Setup**: Built with NestJS and running on **Port 3000**.
-- **Security**: Hardened with **Helmet** (XSS protection, no-sniff, etc.) and environment-driven **CORS**.
-- **Request Routing & Proxying**:
-  - Fully proxies Auth (`/api/v1/auth/*`), Products (`/api/v1/products`), and Orders (`/api/v1/orders`).
-  - Utilizes a robust `HttpClientService` built on native `fetch` with strict timeout controls.
+### 1. **API Gateway (`gateway/`) — Port 3000**
+- **Framework**: NestJS with strict TypeScript configuration.
+- **Routing & Proxying**: Seamlessly proxies routes:
+  - `/api/v1/auth/*` ➔ Auth Service
+  - `/api/v1/products/*` ➔ Product Service
+  - `/api/v1/orders/*` ➔ Order Service
 - **Resilience & Circuit Breaking**:
-  - Outbound proxy calls are wrapped in a **Circuit Breaker** (Threshold: 5, Reset: 10s) to prevent cascading failures and immediately shed load when a downstream service dies.
-- **Distributed Request Tracing**:
-  - Implemented `RequestIdMiddleware` which inspects or generates a unique UUID (`X-Request-ID`) for incoming requests.
-- **Structured Observability**:
-  - Integrated `nestjs-pino` Logger for fast, structured JSON logging.
+  - Outbound proxy calls are guarded by a Circuit Breaker (threshold: 5 errors, reset: 10s) to prevent cascading failures.
 - **Rate Limiting**:
-  - Implemented Redis-backed Fixed Window rate limiting (default 100 req/min).
-  - Client identification via JWT User ID with IP fallback and fail-open resilience.
-- **Authentication**:
-  - JWT verification middleware restricts access to protected endpoints directly at the gateway layer.
+  - Redis-backed sliding window rate limiter (default: 100 requests/minute per client).
+- **Security & Headers**:
+  - Hardened with **Helmet**, request ID injection (`X-Request-ID`), and environment-driven CORS configuration.
+- **Observability**:
+  - Structured JSON logging using `nestjs-pino`.
 
-### 2. **Product Microservice (`services/product-service/`)**
-- **Framework & Setup**: Built with NestJS and running on **Port 3002**.
-- **Domain API Endpoints**:
-  - CRUD operations for products (`GET`, `POST`, `GET /:id`).
-- **Cloudinary Integration**:
-  - Integrated Cloudinary for uploading and serving product images.
-- **Database & Persistence**:
-  - Integrated **Prisma ORM** connected to a PostgreSQL database (`product_db`).
-  - Extensive unit testing across core business logic services.
+### 2. **Auth Microservice (`services/auth-service/`) — Port 3001**
+- **Identity & Security**:
+  - User registration and login with **Argon2** password hashing.
+  - JWT Access Token (15m) + Refresh Token (7d) generation.
+  - Refresh token rotation with cryptographic revocation.
+- **OTP Verification Flow**:
+  - Generates secure random 6-digit verification codes.
+  - Stores argon2-hashed OTPs in Redis with TTL (5 minutes) and 60s cooldown.
+  - Publishes `OTP_EMAIL_REQUESTED` events asynchronously to RabbitMQ.
+- **Persistence**: PostgreSQL (`authdb`) managed via **Prisma ORM**.
 
-### 3. **Auth Microservice (`services/auth-service/`)**
-- **Authentication**: Dedicated microservice for handling user authentication, Argon2 password hashing, JWT pairs, and refresh token rotation.
-- **Database**: Connected to its own separate PostgreSQL database (`auth_db`).
-- **Quality**: Features 100% test coverage for `AuthService`, `TokensService`, and `UsersService`.
+### 3. **Notification Microservice (`services/notification-service/`)**
+- **Asynchronous Event Processing**:
+  - Listens to RabbitMQ topic exchange `flowgate.events` (`otp.email` routing key).
+  - Handles automated email delivery for verification OTPs and order confirmations.
+- **Resilience & Retry Architecture**:
+  - Exponential retry queues (`otp.retry.5s`, `otp.retry.30s`, `otp.retry.2m`).
+  - Dead Letter Queue (`otp.dlq` via `flowgate.dlx`) for unrecoverable errors.
+  - Redis idempotency guards (`processed:otp:<messageId>`) to prevent duplicate email dispatch.
 
-### 4. **Notification Microservice (`services/notification-service/`)**
-- **Event-Driven Architecture**: Uses RabbitMQ for asynchronous event messaging (like email OTP verification), decoupling notifications from the main HTTP request lifecycle.
+### 4. **Product Microservice (`services/product-service/`) — Port 3002**
+- **Product Catalog Management**:
+  - Full CRUD API for products and categories.
+  - Cloudinary asset integration for high-performance media uploads.
+- **Persistence**: Dedicated PostgreSQL database (`productdb`) with Prisma ORM.
 
-### 5. **Containerized Infrastructure (`docker-compose.yml`)**
-- **PostgreSQL**: Configured isolated PostgreSQL containers for each microservice.
-- **Redis**: Added Redis for caching, rate limiting, and rapid state storage.
-- **RabbitMQ**: Integrated RabbitMQ (`flowgate-rabbitmq`) for message brokering between services.
-- **Volumes**: Configured persistent Docker volumes for databases, Redis, and RabbitMQ.
+### 5. **Order Microservice (`services/order-service/`) — Port 3003**
+- **Order Lifecycle**:
+  - Creation, tracking, and management of user orders.
+  - Publishes order events to RabbitMQ for notification and downstream processing.
+- **Persistence**: Dedicated PostgreSQL database (`orderdb`) with Prisma ORM.
+
+### 6. **Frontend Client (`frontend/`)**
+- **Stack**: React, TypeScript, Vite, Tailwind CSS.
+- **Features**: Authentication views (Signup, OTP verification, Login), product browsing, and order tracking.
 
 ---
 
-## 📁 Repository Directory Structure
+## 📁 Project Directory Structure
 
 ```text
 FlowGate/
-├── gateway/                        # API Gateway Service (Port 3000)
+├── gateway/                        # API Gateway (Port 3000)
+├── frontend/                       # React / Vite Client Application
 ├── services/
 │   ├── auth-service/               # Auth Microservice (Port 3001)
 │   ├── product-service/            # Product Microservice (Port 3002)
 │   ├── order-service/              # Order Microservice (Port 3003)
-│   └── notification-service/       # Notification Microservice
-├── docker-compose.yml              # Database, Redis, and RabbitMQ infrastructure
-├── .gitignore                      # Workspace Git ignore rules
-└── README.md                       # Main documentation
+│   └── notification-service/       # Notification Microservice (RabbitMQ + SMTP)
+├── docker-compose.yml              # Complete container orchestration
+├── .gitignore                      # Workspace Git rules
+└── README.md                       # Documentation
 ```
 
 ---
@@ -102,47 +137,100 @@ FlowGate/
 ## 🚀 Getting Started
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) (v18 or higher)
+- [Node.js](https://nodejs.org/) (v18+)
 - [Docker](https://www.docker.com/) & Docker Compose
 
-### 1. Clone & Setup Environment
+### 1. Clone the Repository
 ```bash
 git clone https://github.com/AgrimGupta195/flowgate.git
 cd flowgate
 ```
-*(Make sure to copy the `.env.example` to `.env` in all service directories and fill them with valid credentials!)*
 
-### 2. Start Infrastructure
-Start the required PostgreSQL, Redis, and RabbitMQ containers:
+### 2. Configure Environment Variables
+Copy `.env.example` to `.env` in each service that requires configuration:
+
 ```bash
-docker compose up -d
+# Gateway
+cp gateway/.env.example gateway/.env
+
+# Auth Service
+cp services/auth-service/.env.example services/auth-service/.env
+
+# Notification Service (Configure your SMTP details here)
+cp services/notification-service/.env.example services/notification-service/.env
+
+# Product Service
+cp services/product-service/.env.example services/product-service/.env
+
+# Order Service
+cp services/order-service/.env.example services/order-service/.env
 ```
 
-### 3. Setup & Start Microservices
-Run the setup for Product, Auth, and Order services. For example, for Product Service:
+> **Note on Email OTP**: In `services/notification-service/.env`, configure your `SMTP_USER` and `SMTP_PASSWORD` (use a 16-character Google App Password if using Gmail) to enable OTP emails.
+
+### 3. Launch via Docker Compose (Recommended)
+Run all services and infrastructure (PostgreSQL databases, Redis, RabbitMQ, Gateway, and Microservices):
+
 ```bash
-cd services/product-service
+docker compose up -d --build
+```
+
+To verify all containers are healthy:
+```bash
+docker compose ps
+```
+
+### 4. Running Microservices Locally (Development Mode)
+Alternatively, you can run databases and brokers in Docker while running services locally:
+
+```bash
+# Start DBs, Redis, and RabbitMQ
+docker compose up -d auth-db product-db order-db redis rabbitmq
+
+# Auth Service
+cd services/auth-service
 npm install
 npx prisma migrate dev
 npm run start:dev
-```
-*(Repeat the setup process for the `auth-service`, `order-service` and `notification-service` as needed)*
 
-### 4. Setup & Start FlowGate Gateway
-In a new terminal window:
-```bash
+# Notification Service
+cd services/notification-service
+npm install
+npm run start:dev
+
+# Gateway
 cd gateway
 npm install
 npm run start:dev
+
+# Frontend
+cd frontend
+npm install
+npm run dev
 ```
 
 ---
 
-## 🗺️ Roadmap & Next Steps
-- [x] **Rate Limiting & Throttling**: Protect backend microservices from traffic spikes.
-- [x] **Resilience & Circuit Breaking**: Implemented timeouts and fail-fast fallback strategies for downstream services.
-- [x] **Testing**: Extensive unit testing across the gateway, auth, and product services.
-- [ ] **Feature Expansion**: Build out the business logic for the Order Service.
-- [ ] **API Design**: Implement pagination and filtering for Products.
-- [ ] **Service Discovery**: Load balancing across multiple microservice instances.
-- [ ] **CI/CD**: Build GitHub actions pipelines for automated testing.
+## 📡 Key API Routes (via Gateway `http://localhost:3000`)
+
+| Method | Endpoint | Description | Auth Required |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/auth/signup` | Register new account & trigger email OTP | No |
+| `POST` | `/api/v1/auth/verify-email` | Verify registration OTP | No |
+| `POST` | `/api/v1/auth/login` | Authenticate & receive token pair | No |
+| `POST` | `/api/v1/auth/refresh` | Rotate refresh token | Yes |
+| `GET`  | `/api/v1/products` | List catalog products | No |
+| `POST` | `/api/v1/products` | Create product (with image upload) | Yes |
+| `GET`  | `/api/v1/orders` | List user orders | Yes |
+| `POST` | `/api/v1/orders` | Place a new order | Yes |
+
+---
+
+## 🗺️ Roadmap & Features
+- [x] **API Gateway**: Reverse proxying, rate limiting, and circuit breaking.
+- [x] **Secure Auth**: Argon2 password hashing, JWT token rotation, and email OTP verification.
+- [x] **Event-Driven Architecture**: RabbitMQ asynchronous messaging with retry queues and DLQ.
+- [x] **Isolated Databases**: Database-per-service pattern using PostgreSQL and Prisma.
+- [x] **Observability**: Pino structured logging and correlation IDs across all hops.
+- [ ] **Service Discovery & Load Balancing**: Dynamic discovery for horizontal scaling.
+- [ ] **Automated CI/CD**: GitHub Actions workflows for continuous integration and automated testing.

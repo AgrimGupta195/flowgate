@@ -43,4 +43,27 @@ export class EmailService {
       throw error;
     }
   }
+
+  async sendOrderConfirmationEmail(email: string, orderData: any) {
+    try {
+      const from = process.env.SMTP_FROM || process.env.SMTP_USER;
+      const htmlContent = `
+        <h1>Thank you for your order!</h1>
+        <p>Your order ID is: <strong>${orderData.orderId}</strong></p>
+        <p>Total Price: $${(orderData.totalPrice / 100).toFixed(2)}</p>
+        <p>We are processing it and will update you shortly.</p>
+      `;
+
+      await this.transporter.sendMail({
+        from,
+        to: email,
+        subject: 'Order Confirmation - Flowgate',
+        html: htmlContent,
+      });
+      this.logger.log(`Order confirmation email sent successfully to ${email}`);
+    } catch (error) {
+      this.logger.error(`Failed to send Order confirmation email to ${email}:`, error);
+      throw error;
+    }
+  }
 }

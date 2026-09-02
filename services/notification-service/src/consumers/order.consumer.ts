@@ -22,10 +22,32 @@ export class OrderConsumer implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    // This assumes the RabbitMQService has a way to consume specific queues.
-    // The current RabbitMQService in notification-service only consumes 'otp.email.queue'.
-    // We would need to update RabbitMQService to support multiple consumers or 
-    // handle multiple events in one queue.
-    this.logger.log('OrderConsumer initialized (waiting for queue binding updates)');
+    // Assert and bind a queue specifically for order emails
+    const channel = this.rabbitmq['channel']; // Hacky access for simplicity, better to expose a method in RabbitMQService
+    
+    if (channel) {
+      await channel.assertQueue('order.email.queue', { durable: true });
+      await channel.bindQueue('order.email.queue', 'flowgate.events', 'order.created');
+
+      await channel.consume('order.email.queue', async (message) => {
+        if (!message) return;
+        
+        const eventData = JSON.parse(message.content.toString()) as OrderCreatedEvent;
+        
+        if (eventData.event === 'ORDER_CREATED') {
+          try {
+            // Note: We need the user's email. For now, we mock it or assume it's passed.
+            // Ideally, order-service fetches it or we call auth-service here.
+            const userEmail = \`user-\${eventData.userId}@example.com\`; 
+            await this.emailService.sendOrderConfirmationEmail(userEmail, eventData);
+            channel.ack(message);
+          } catch (error) {
+            this.logger.error('Failed to process order email', error);
+            channel.nack(message, false, false);
+          }
+        }
+      });
+      this.logger.log('OrderConsumer initialized and listening to order.email.queue');
+    }
   }
 }

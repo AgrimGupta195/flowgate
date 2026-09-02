@@ -5,6 +5,8 @@ services:
     container_name: flowgate-gateway
     ports:
       - "3000:3000"
+    env_file:
+      - ./gateway/.env
     environment:
       PORT: 3000
       AUTH_SERVICE_URL: http://auth-service:3001
@@ -23,6 +25,8 @@ services:
     container_name: flowgate-auth
     expose:
       - "3001"
+    env_file:
+      - ./services/auth-service/.env
     environment:
       PORT: 3001
       REDIS_HOST: redis
@@ -56,6 +60,19 @@ services:
     depends_on:
       - order-db
       - rabbitmq
+
+  notification-service:
+    build: ./services/notification-service
+    container_name: flowgate-notification
+    env_file:
+      - ./services/notification-service/.env
+    environment:
+      RABBITMQ_URL: amqp://rabbitmq:5672
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      - rabbitmq
+      - redis
 
   redis:
     image: redis:7-alpine

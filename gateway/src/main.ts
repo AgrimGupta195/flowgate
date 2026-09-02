@@ -14,7 +14,7 @@ async function bootstrap() {
   app.use(helmet());
 
   app.enableCors({
-    origin: (process.env.CORS_ORIGINS ?? 'http://localhost:3000')
+    origin: (process.env.CORS_ORIGINS ?? 'http://localhost:3000,http://localhost:5173')
       .split(',')
       .map((o) => o.trim()),
     credentials: true,
@@ -22,13 +22,7 @@ async function bootstrap() {
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID'],
   });
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
+
 
   await app.listen(process.env.PORT ?? 3000);
 }

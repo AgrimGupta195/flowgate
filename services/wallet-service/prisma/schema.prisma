@@ -1,0 +1,82 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WalletStatus {
+  ACTIVE
+  FROZEN
+  SUSPENDED
+}
+
+enum TransferStatus {
+  PENDING
+  PROCESSING
+  SETTLED
+  FAILED
+  CANCELLED
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model Wallet {
+  id               String       @id @default(uuid())
+  userId           String       @unique
+  currency         String       @default("USD")
+  availableBalance Decimal      @default(0.00) @db.Decimal(18, 4)
+  lockedBalance    Decimal      @default(0.00) @db.Decimal(18, 4)
+  status           WalletStatus @default(ACTIVE)
+  version          Int          @default(1)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  sentTransfers     Transfer[]  @relation("SenderWallet")
+  receivedTransfers Transfer[]  @relation("ReceiverWallet")
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Transfer {
+  id               String         @id @default(uuid())
+  idempotencyKey   String         @unique
+  senderWalletId   String
+  receiverWalletId String
+  amount           Decimal        @db.Decimal(18, 4)
+  currency         String         @default("USD")
+  status           TransferStatus @default(PENDING)
+  traceId          String
+  failureReason    String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  senderWallet     Wallet         @relation("SenderWallet", fields: [senderWalletId], references: [id])
+  receiverWallet   Wallet         @relation("ReceiverWallet", fields: [receiverWalletId], references: [id])
+
+  @@index([senderWalletId])
+  @@index([receiverWalletId])
+  @@index([status])
+  @@index([traceId])
+}
+
+model OutboxEvent {
+  id          String       @id @default(uuid())
+  aggregateId String
+  eventType   String
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  traceId     String
+  retryCount  Int          @default(0)
+  createdAt   DateTime     @default(now())
+  publishedAt DateTime?
+
+  @@index([status, createdAt])
+}
